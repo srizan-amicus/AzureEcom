@@ -75,3 +75,12 @@ Thumbs.db
 
 *.tmp
 *.temp
+
+# Azure Functions local settings
+AzureFunctions/local.settings.json
+AzureFunctions/bin/
+AzureFunctions/obj/
+
+# Azure local deployment metadata
+**/serviceDependencies.local.json
+**/serviceDependencies.local.json.user

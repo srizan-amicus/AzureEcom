@@ -27,5 +27,7 @@
   <ItemGroup>
     <Folder Include="wwwroot\product-images\" />
   </ItemGroup>
-
+	<ItemGroup>
+		<Compile Remove="AzureFunctions/**/*.cs" />
+	</ItemGroup>
 </Project>
