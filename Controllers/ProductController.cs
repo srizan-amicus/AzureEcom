@@ -5,6 +5,7 @@ using System.Text.Json;
 using Asp.Versioning;
 using EcommerceAPI.DTOs;
 using EcommerceAPI.DTOs.Inventory;
+using EcommerceAPI.Events;
 using EcommerceAPI.Models;
 using EcommerceAPI.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -20,13 +21,19 @@ namespace EcommerceAPI.Controllers
     {
         private readonly IProductService _productService;
         private readonly IBlobStorageService _blobStorageService;
+        private readonly IEventPublisher _eventPublisher;
+        private readonly IWebHostEnvironment _environment;
 
         public ProductsController(
             IProductService productService,
-            IBlobStorageService blobStorageService)
+            IBlobStorageService blobStorageService,
+            IEventPublisher eventPublisher,
+            IWebHostEnvironment environment)
         {
             _productService = productService;
             _blobStorageService = blobStorageService;
+            _eventPublisher = eventPublisher;
+            _environment = environment;
         }
 
         // Get all products - public
@@ -110,10 +117,69 @@ namespace EcommerceAPI.Controllers
                     product,
                     cancellationToken);
 
+            // Publish event after successful database persistence.
+            await PublishProductCreatedEventAsync(
+                id,
+                product.Name,
+                cancellationToken);
+
             return CreatedAtAction(
                 nameof(GetProduct),
                 new { id },
                 new { ProductId = id });
+        }
+
+        // Temporary db independent event testing endpoint.
+        // Available only in the Development environment.
+        [Authorize]
+        [HttpPost("test-product-created")]
+        public async Task<IActionResult> TestProductCreated(
+            [FromQuery] int productId,
+            [FromQuery] string productName,
+            CancellationToken cancellationToken)
+        {
+            if (!_environment.IsDevelopment())
+            {
+                return NotFound();
+            }
+
+            if (productId <= 0 ||
+                string.IsNullOrWhiteSpace(productName))
+            {
+                return BadRequest(
+                    "A valid product ID and name are required.");
+            }
+
+            await PublishProductCreatedEventAsync(
+                productId,
+                productName,
+                cancellationToken);
+
+            return Ok(new
+            {
+                Message = "Test ProductCreated event published successfully.",
+                ProductId = productId,
+                ProductName = productName,
+                DatabasePersisted = false
+            });
+        }
+
+        // Reusable ProductCreated event publishing logic.
+        private async Task PublishProductCreatedEventAsync(
+            int productId,
+            string productName,
+            CancellationToken cancellationToken)
+        {
+            var productCreatedEvent = new ProductCreatedEvent(
+                productId,
+                productName,
+                DateTimeOffset.UtcNow);
+
+            await _eventPublisher.PublishAsync(
+                productCreatedEvent,
+                productId.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture),
+                cancellationToken);
         }
 
         // Update product - Admin only
@@ -198,10 +264,8 @@ namespace EcommerceAPI.Controllers
                     "File size cannot exceed 5 MB.");
             }
 
-            // Use a predictable blob name for each product.
             var blobName = $"products/{id}/image";
 
-            // Determine content type from the file extension.
             var contentType = extension switch
             {
                 ".jpg" or ".jpeg" => "image/jpeg",
@@ -275,10 +339,8 @@ namespace EcommerceAPI.Controllers
             int id,
             CancellationToken cancellationToken)
         {
-            // Generate the same blob name used during upload.
             var blobName = $"products/{id}/image";
 
-            // Generate a read-only SAS URL valid for 15 minutes.
             var sasUrl =
                 await _blobStorageService.GetImageSasUrlAsync(
                     blobName,

@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using Azure.Messaging.ServiceBus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -49,12 +50,24 @@ else
     // Allow Managed Identity in Azure deployments.
     credential = new DefaultAzureCredential();
 }
-
 // Register Blob Storage client
 builder.Services.AddSingleton(
     new BlobServiceClient(
         new Uri(blobServiceUri),
         credential));
+
+// Register Blob Storage service
+builder.Services.AddScoped<IBlobStorageService, BlobStorageService>();
+
+// Azure Service Bus configuration
+var serviceBusNamespace =
+    builder.Configuration["AzureServiceBus:FullyQualifiedNamespace"]
+    ?? throw new InvalidOperationException(
+        "Azure Service Bus namespace is missing.");
+
+// Register Service Bus client
+builder.Services.AddSingleton(
+    new ServiceBusClient(serviceBusNamespace, credential));
 
 builder.Services.AddScoped<
     IBlobStorageService,
@@ -132,6 +145,7 @@ builder.Services.AddScoped<ICheckoutService, CheckoutService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IAddressService, AddressService>();
+builder.Services.AddSingleton<IEventPublisher, EventPublisher>();
 
 // FluentValidation
 builder.Services.AddValidatorsFromAssemblyContaining<ProductDtoValidator>();
